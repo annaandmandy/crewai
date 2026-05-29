@@ -74,6 +74,23 @@ reports/YYYY-MM-DD/research.zh-TW.md
 reports/YYYY-MM-DD/news.zh-TW.md
 ```
 
+Multiple runs per day are stored under numbered run folders:
+
+```text
+reports/YYYY-MM-DD/1/research.md
+reports/YYYY-MM-DD/1/news.md
+reports/YYYY-MM-DD/1/research.zh-TW.md
+reports/YYYY-MM-DD/1/news.zh-TW.md
+reports/YYYY-MM-DD/2/...
+```
+
+The run ID format is:
+
+```text
+YYYY-MM-DD-1
+YYYY-MM-DD-2
+```
+
 The local de-duplication database is stored at:
 
 ```text
@@ -118,6 +135,56 @@ cron. For example, to run every day at 8 AM:
 ```cron
 0 8 * * * cd /home/annaandmandy/crewai/researchgroup && UV_PRERELEASE=allow uv run daily_digest
 ```
+
+## Frontend AG-UI App
+
+This repo also includes a Next.js frontend under `frontend/`. It uses
+CopilotKit as the AG-UI runtime boundary: the UI talks to `/api/copilotkit`,
+and the runtime exposes tools for listing reports, reading reports, and running
+the CrewAI daily digest.
+
+Install and run:
+
+```bash
+cd /home/annaandmandy/crewai/researchgroup/frontend
+npm install
+cp .env.example .env.local
+npm run dev
+```
+
+Open:
+
+```text
+http://localhost:3000
+```
+
+The frontend expects the Python project root at:
+
+```env
+RESEARCHGROUP_ROOT=/home/annaandmandy/crewai/researchgroup
+```
+
+It also needs an OpenAI key for the CopilotKit chat runtime:
+
+```env
+OPENAI_API_KEY=...
+```
+
+Optional keys:
+
+```env
+GITHUB_TOKEN=...
+SEMANTIC_SCHOLAR_API_KEY=...
+```
+
+The Copilot sidebar can use AG-UI tool calls to list/read local reports, run the
+CrewAI daily digest, search papers through arXiv and Semantic Scholar, search
+GitHub, and fetch public URLs.
+
+The app shows each dated run, the four report files for that run, a table of
+papers/news/tools already included in previous runs, and a Copilot sidebar that
+can answer questions about saved reports and external research sources using
+AG-UI tool calls.
 
 ## Understanding Your Crew
 

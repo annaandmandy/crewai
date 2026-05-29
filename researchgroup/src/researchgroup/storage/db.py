@@ -95,7 +95,135 @@ class DigestDB:
             );
             """
         )
+        self._migrate_schema()
         self.conn.commit()
+
+    def _migrate_schema(self) -> None:
+        self._migrate_daily_runs_table()
+
+        daily_runs_columns = self._columns("daily_runs")
+        if "run_id" not in daily_runs_columns:
+            self.conn.execute("ALTER TABLE daily_runs ADD COLUMN run_id TEXT")
+        if "run_number" not in daily_runs_columns:
+            self.conn.execute("ALTER TABLE daily_runs ADD COLUMN run_number INTEGER")
+
+        daily_selections_columns = self._columns("daily_selections")
+        if "run_id" not in daily_selections_columns:
+            self.conn.execute("ALTER TABLE daily_selections ADD COLUMN run_id TEXT")
+
+        self.conn.execute(
+            """
+            UPDATE daily_runs
+            SET run_number = COALESCE(run_number, 1),
+                run_id = COALESCE(run_id, run_date || '-1')
+            WHERE run_id IS NULL OR run_number IS NULL
+            """
+        )
+        self.conn.execute(
+            """
+            UPDATE daily_selections
+            SET run_id = COALESCE(run_id, run_date || '-1')
+            WHERE run_id IS NULL
+            """
+        )
+        self.conn.execute(
+            "CREATE INDEX IF NOT EXISTS idx_daily_runs_run_date ON daily_runs(run_date)"
+        )
+        self.conn.execute(
+            """
+            CREATE INDEX IF NOT EXISTS idx_daily_selections_run_id
+            ON daily_selections(run_id)
+            """
+        )
+
+    def _migrate_daily_runs_table(self) -> None:
+        table_info = self.conn.execute("PRAGMA table_info(daily_runs)").fetchall()
+        run_date_pk = any(row["name"] == "run_date" and row["pk"] for row in table_info)
+        if not run_date_pk:
+            return
+
+        columns = {row["name"] for row in table_info}
+        run_id_expr = (
+            "COALESCE(run_id, run_date || '-1')"
+            if "run_id" in columns
+            else "run_date || '-1'"
+        )
+        run_number_expr = (
+            "COALESCE(run_number, 1)" if "run_number" in columns else "1"
+        )
+
+        self.conn.execute(
+            """
+            CREATE TABLE IF NOT EXISTS daily_runs_new (
+                run_id TEXT PRIMARY KEY,
+                run_date TEXT NOT NULL,
+                run_number INTEGER NOT NULL,
+                created_at TEXT NOT NULL,
+                research_report_path TEXT,
+                news_report_path TEXT
+            );
+            """
+        )
+        self.conn.execute(
+            f"""
+            INSERT OR IGNORE INTO daily_runs_new (
+                run_id, run_date, run_number, created_at,
+                research_report_path, news_report_path
+            )
+            SELECT
+                {run_id_expr} AS run_id,
+                run_date,
+                {run_number_expr} AS run_number,
+                created_at,
+                research_report_path,
+                news_report_path
+            FROM daily_runs;
+            """
+        )
+        self.conn.execute("DROP TABLE daily_runs")
+        self.conn.execute("ALTER TABLE daily_runs_new RENAME TO daily_runs")
+
+    def _legacy_migrate_schema(self) -> None:
+        daily_runs_columns = self._columns("daily_runs")
+        if "run_id" not in daily_runs_columns:
+            self.conn.execute("ALTER TABLE daily_runs ADD COLUMN run_id TEXT")
+        if "run_number" not in daily_runs_columns:
+            self.conn.execute("ALTER TABLE daily_runs ADD COLUMN run_number INTEGER")
+
+        daily_selections_columns = self._columns("daily_selections")
+        if "run_id" not in daily_selections_columns:
+            self.conn.execute("ALTER TABLE daily_selections ADD COLUMN run_id TEXT")
+
+        self.conn.execute(
+            """
+            UPDATE daily_runs
+            SET run_number = COALESCE(run_number, 1),
+                run_id = COALESCE(run_id, run_date || '-1')
+            WHERE run_id IS NULL OR run_number IS NULL
+            """
+        )
+        self.conn.execute(
+            """
+            UPDATE daily_selections
+            SET run_id = COALESCE(run_id, run_date || '-1')
+            WHERE run_id IS NULL
+            """
+        )
+        self.conn.execute(
+            "CREATE INDEX IF NOT EXISTS idx_daily_runs_run_id ON daily_runs(run_id)"
+        )
+        self.conn.execute(
+            """
+            CREATE INDEX IF NOT EXISTS idx_daily_selections_run_id
+            ON daily_selections(run_id)
+            """
+        )
+
+    def _columns(self, table: str) -> set[str]:
+        return {
+            row["name"]
+            for row in self.conn.execute(f"PRAGMA table_info({table})").fetchall()
+        }
 
     def upsert_candidates(self, items: Iterable[Item]) -> None:
         now = utc_now()
@@ -152,6 +280,47 @@ class DigestDB:
                 )
         self.conn.commit()
 
+    def delete_error_placeholders(self) -> int:
+        rows = self.conn.execute(
+            """
+            SELECT id
+            FROM items
+            WHERE lower(title) LIKE '%discovery error%'
+               OR lower(summary) LIKE '%discovery failed%'
+               OR lower(canonical_id) LIKE '%-error-%'
+            """
+        ).fetchall()
+        ids = [row["id"] for row in rows]
+        if not ids:
+            return 0
+
+        placeholders = ",".join("?" for _ in ids)
+        self.conn.execute(
+            f"DELETE FROM daily_selections WHERE item_id IN ({placeholders})",
+            ids,
+        )
+        self.conn.execute(
+            f"DELETE FROM items WHERE id IN ({placeholders})",
+            ids,
+        )
+        self.conn.commit()
+        return len(ids)
+
+    def next_run(self, run_date: str) -> tuple[str, int]:
+        row = self.conn.execute(
+            "SELECT COALESCE(MAX(run_number), 0) AS max_run FROM daily_runs WHERE run_date = ?",
+            (run_date,),
+        ).fetchone()
+        run_number = int(row["max_run"] or 0) + 1
+        return f"{run_date}-{run_number}", run_number
+
+    def clear_run_selections(self, run_id: str) -> None:
+        self.conn.execute(
+            "DELETE FROM daily_selections WHERE run_id = ?",
+            (run_id,),
+        )
+        self.conn.commit()
+
     def select_unseen(self, item_type: str, limit: int) -> list[sqlite3.Row]:
         return self.conn.execute(
             """
@@ -159,6 +328,9 @@ class DigestDB:
             FROM items
             WHERE type = ?
               AND id NOT IN (SELECT item_id FROM daily_selections)
+              AND lower(title) NOT LIKE '%discovery error%'
+              AND lower(summary) NOT LIKE '%discovery failed%'
+              AND lower(coalesce(canonical_id, '')) NOT LIKE '%-error-%'
             ORDER BY
               CASE WHEN published_at IS NULL OR published_at = '' THEN 1 ELSE 0 END,
               published_at DESC,
@@ -171,6 +343,8 @@ class DigestDB:
     def record_run(
         self,
         run_date: str,
+        run_id: str,
+        run_number: int,
         research_items: list[sqlite3.Row],
         news_items: list[sqlite3.Row],
         research_report_path: Path,
@@ -180,37 +354,71 @@ class DigestDB:
         self.conn.execute(
             """
             INSERT INTO daily_runs (
-                run_date, created_at, research_report_path, news_report_path
+                run_date, created_at, research_report_path, news_report_path,
+                run_id, run_number
             )
-            VALUES (?, ?, ?, ?)
-            ON CONFLICT(run_date) DO UPDATE SET
+            VALUES (?, ?, ?, ?, ?, ?)
+            ON CONFLICT(run_id) DO UPDATE SET
                 research_report_path = excluded.research_report_path,
-                news_report_path = excluded.news_report_path
+                news_report_path = excluded.news_report_path,
+                created_at = excluded.created_at
             """,
-            (run_date, now, str(research_report_path), str(news_report_path)),
+            (
+                run_date,
+                now,
+                str(research_report_path),
+                str(news_report_path),
+                run_id,
+                run_number,
+            ),
         )
-        self._record_selection(run_date, "research", research_items)
-        self._record_selection(run_date, "news", news_items)
+        self._record_selection(run_date, run_id, "research", research_items)
+        self._record_selection(run_date, run_id, "news", news_items)
         self.conn.commit()
 
     def _record_selection(
-        self, run_date: str, report_type: str, items: list[sqlite3.Row]
+        self, run_date: str, run_id: str, report_type: str, items: list[sqlite3.Row]
     ) -> None:
         now = utc_now()
         for rank, item in enumerate(items, start=1):
             self.conn.execute(
                 """
                 INSERT OR IGNORE INTO daily_selections (
-                    run_date, item_id, rank, report_type, selected_at
+                    run_date, item_id, rank, report_type, selected_at, run_id
                 )
-                VALUES (?, ?, ?, ?, ?)
+                VALUES (?, ?, ?, ?, ?, ?)
                 """,
-                (run_date, item["id"], rank, report_type, now),
+                (run_date, item["id"], rank, report_type, now, run_id),
             )
             self.conn.execute(
                 "UPDATE items SET selected_count = selected_count + 1 WHERE id = ?",
                 (item["id"],),
             )
+
+    def selection_history(self, limit: int = 200) -> list[sqlite3.Row]:
+        return self.conn.execute(
+            """
+            SELECT
+                s.run_date,
+                s.run_id,
+                s.rank,
+                s.report_type,
+                s.selected_at,
+                i.type,
+                i.title,
+                i.url,
+                i.source,
+                i.published_at,
+                i.topic,
+                i.authors,
+                i.selected_count
+            FROM daily_selections s
+            JOIN items i ON i.id = s.item_id
+            ORDER BY s.selected_at DESC, s.run_id DESC, s.report_type, s.rank
+            LIMIT ?
+            """,
+            (limit,),
+        ).fetchall()
 
 
 def rows_to_markdown(rows: list[sqlite3.Row]) -> str:

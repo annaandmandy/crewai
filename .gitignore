@@ -34,3 +34,14 @@ dist/
 .vscode/
 .idea/
 .DS_Store
+
+# Frontend
+frontend/node_modules/
+frontend/.next/
+frontend/out/
+frontend/.env.local
+researchgroup/frontend/node_modules/
+researchgroup/frontend/.next/
+researchgroup/frontend/out/
+researchgroup/frontend/.env.local
+researchgroup/frontend/tsconfig.tsbuildinfo

@@ -9,6 +9,8 @@ research_report_task:
 
     Requirements:
     - Cover exactly the selected papers provided above.
+    - If no valid papers are provided, say that no valid paper records were
+      selected today and do not invent paper details.
     - Group papers by topic where useful.
     - For each paper include: title, core idea, why it matters, practical
       takeaway, and reference URL.
@@ -34,6 +36,9 @@ news_report_task:
     {news_items}
 
     Requirements:
+    - Cover exactly the selected news/tool/open-source items provided above.
+    - If no valid items are provided, say that no valid news/tool records were
+      selected today and do not invent item details.
     - Separate industry news, open-source/GitHub, and tools/frameworks when
       possible.
     - For each item include: title, what changed, why it matters, and reference
