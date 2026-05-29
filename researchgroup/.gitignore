@@ -1,0 +1,39 @@
+# Local environment
+.env
+.env.*
+!.env.example
+
+# Python virtual environments
+.venv/
+venv/
+env/
+ENV/
+
+# Python cache/build artifacts
+__pycache__/
+*.py[cod]
+*$py.class
+.pytest_cache/
+.mypy_cache/
+.ruff_cache/
+.coverage
+htmlcov/
+build/
+dist/
+*.egg-info/
+
+# CrewAI/runtime outputs
+/report.md
+/reports/
+/data/
+/memory/
+/storage/
+/.crewai/
+
+# uv
+.python-version
+
+# Editors and OS files
+.vscode/
+.idea/
+.DS_Store

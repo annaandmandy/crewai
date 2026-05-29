@@ -1,0 +1,98 @@
+research_report_task:
+  description: >
+    Write the daily LLM literature report for {run_date}.
+
+    Use only these selected papers. They were already de-duplicated against
+    the local database at {database_path}:
+
+    {research_items}
+
+    Requirements:
+    - Cover exactly the selected papers provided above.
+    - Group papers by topic where useful.
+    - For each paper include: title, core idea, why it matters, practical
+      takeaway, and reference URL.
+    - Add a short "Patterns to watch" section at the end.
+    - Add a "References" section using this reference data:
+
+    {research_references}
+  expected_output: >
+    A polished markdown report named Research Digest with practical takeaways,
+    paper-by-paper notes, trend synthesis, and references. Do not wrap the
+    answer in markdown fences.
+  agent: paper_analyst
+  markdown: true
+  output_file: "{report_dir}/research.md"
+
+news_report_task:
+  description: >
+    Write the daily LLM news and tools report for {run_date}.
+
+    Use only these selected news/tool/open-source items. They were already
+    de-duplicated against the local database at {database_path}:
+
+    {news_items}
+
+    Requirements:
+    - Separate industry news, open-source/GitHub, and tools/frameworks when
+      possible.
+    - For each item include: title, what changed, why it matters, and reference
+      URL.
+    - Add a short "Trend readout" section explaining what these items suggest
+      about the current LLM ecosystem.
+    - Add a "References" section using this reference data:
+
+    {news_references}
+  expected_output: >
+    A polished markdown report named News and Tools Digest with categories,
+    practical implications, trend synthesis, and references. Do not wrap the
+    answer in markdown fences.
+  agent: news_analyst
+  markdown: true
+  output_file: "{report_dir}/news.md"
+
+translate_research_task:
+  description: >
+    Translate this Markdown research report into Traditional Chinese for
+    {run_date}.
+
+    Preserve:
+    - Markdown headings, bullets, links, and tables.
+    - Paper titles, model names, repository names, organization names, URLs,
+      and references.
+    - Technical terms where English is clearer; include Chinese explanation
+      when helpful.
+
+    Source Markdown:
+
+    {research_report_markdown}
+  expected_output: >
+    A complete Traditional Chinese translation of the research report,
+    preserving Markdown formatting and references. Do not wrap the answer in
+    markdown fences.
+  agent: translator
+  markdown: true
+  output_file: "{report_dir}/research.zh-TW.md"
+
+translate_news_task:
+  description: >
+    Translate this Markdown news and tools report into Traditional Chinese for
+    {run_date}.
+
+    Preserve:
+    - Markdown headings, bullets, links, and tables.
+    - Product names, repository names, model names, organization names, URLs,
+      and references.
+    - Technical terms where English is clearer; include Chinese explanation
+      when helpful.
+
+    Source Markdown:
+
+    {news_report_markdown}
+  expected_output: >
+    A complete Traditional Chinese translation of the news and tools report,
+    preserving Markdown formatting and references. Do not wrap the answer in
+    markdown fences.
+  agent: translator
+  markdown: true
+  output_file: "{report_dir}/news.zh-TW.md"
